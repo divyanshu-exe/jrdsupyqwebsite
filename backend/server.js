@@ -7,6 +7,7 @@ require("dotenv").config();
 // Routes
 const paperRoutes = require("./routes/paperRoutes");
 const authRoutes = require("./routes/authRoutes");
+const analyticsRoutes = require("./routes/analyticsRoutes");
 
 const app = express();
 
@@ -65,6 +66,8 @@ app.get("/api/health", (req, res) => {
 app.use("/api/papers", paperRoutes);
 
 app.use("/api/auth", authRoutes);
+
+app.use("/api/analytics", analyticsRoutes);
 
 // ==========================================
 // Root Route

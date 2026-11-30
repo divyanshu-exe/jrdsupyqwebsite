@@ -47,9 +47,19 @@ const paperSchema = new mongoose.Schema(
             required: true,
         },
         publicId: {
-    type: String,
-    required: true,
-},
+            type: String,
+            required: true,
+        },
+        views: {
+            type: Number,
+            default: 0,
+            min: 0,
+        },
+        downloads: {
+            type: Number,
+            default: 0,
+            min: 0,
+        },
     },
     {
         timestamps: true,
@@ -61,6 +71,7 @@ paperSchema.index({ createdAt: -1 });
 paperSchema.index({ course: 1, semester: 1, year: 1, createdAt: -1 });
 paperSchema.index({ subject: 1 });
 paperSchema.index({ paperCode: 1 });
+paperSchema.index({ downloads: -1, views: -1 });
 
 // Export Model
 module.exports = mongoose.model("Paper", paperSchema);

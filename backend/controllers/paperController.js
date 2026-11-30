@@ -1,6 +1,8 @@
+const mongoose = require("mongoose");
 const Paper = require("../models/Paper");
 const cloudinary = require("../config/cloudinary");
 const streamifier = require("streamifier");
+const { isLikelyBot } = require("./analyticsController");
 
 // Helper to escape regex special characters to prevent ReDoS / injection
 const escapeRegex = (str) => {
@@ -144,7 +146,21 @@ const uploadPaper = async (req, res) => {
 
 const updatePaper = async (req, res) => {
     try {
-        let updateData = { ...req.body };
+        const allowedFields = [
+            "course",
+            "semester",
+            "subject",
+            "paperCode",
+            "examType",
+            "year",
+            "session",
+        ];
+        const updateData = {};
+        allowedFields.forEach((field) => {
+            if (req.body[field] !== undefined) {
+                updateData[field] = req.body[field];
+            }
+        });
 
         // If a new file is uploaded during edit, replace on Cloudinary
         if (req.file) {
@@ -239,10 +255,40 @@ const deletePaper = async (req, res) => {
     }
 };
 
+// ==========================================
+// TRACK PAPER VIEW / DOWNLOAD
+// ==========================================
+
+const trackPaperAction = async (req, res) => {
+    try {
+        if (isLikelyBot(req.headers["user-agent"])) {
+            return res.status(204).end();
+        }
+
+        const { id } = req.params;
+        const { type } = req.body || {};
+
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ message: "Invalid paper id" });
+        }
+
+        const field = type === "download" ? "downloads" : type === "view" ? "views" : null;
+        if (!field) {
+            return res.status(400).json({ message: "Invalid tracking type" });
+        }
+
+        await Paper.findByIdAndUpdate(id, { $inc: { [field]: 1 } });
+        res.status(200).json({ ok: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+};
+
 module.exports = {
     getAllPapers,
     getStats,
     uploadPaper,
     updatePaper,
     deletePaper,
+    trackPaperAction,
 };

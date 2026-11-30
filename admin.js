@@ -159,19 +159,106 @@ fileInput.addEventListener("change", () => {
 });
 
 // ==========================================
-// LOAD DASHBOARD STATISTICS
+// LOAD DASHBOARD STATISTICS & TRAFFIC ANALYTICS
 // ==========================================
 async function loadDashboardStats() {
     try {
-        const response = await fetch(`${API_BASE}/papers/stats`);
-        if (!response.ok) return;
-        const stats = await response.json();
+        const [statsRes, analyticsRes] = await Promise.all([
+            fetch(`${API_BASE}/papers/stats`),
+            fetch(`${API_BASE}/analytics/summary`, {
+                headers: {
+                    Authorization: `Bearer ${localStorage.getItem("token") || ""}`,
+                },
+            }).catch(() => null),
+        ]);
 
-        document.getElementById("adminTotalPapers").textContent = stats.totalPapers || 0;
-        document.getElementById("adminTotalCourses").textContent = stats.totalCourses || 0;
+        if (statsRes && statsRes.ok) {
+            const stats = await statsRes.json();
+            document.getElementById("adminTotalPapers").textContent = stats.totalPapers || 0;
+            document.getElementById("adminTotalCourses").textContent = stats.totalCourses || 0;
+        }
+
+        if (analyticsRes && analyticsRes.ok) {
+            const analytics = await analyticsRes.json();
+            document.getElementById("adminTotalVisits").textContent = analytics.totalVisits || 0;
+            document.getElementById("adminTodayVisits").textContent = analytics.todayVisits || 0;
+            document.getElementById("adminTotalViews").textContent = analytics.totalViews || 0;
+            document.getElementById("adminTotalDownloads").textContent = analytics.totalDownloads || 0;
+
+            renderTrafficChart(analytics.last7Days || []);
+            renderTopPapers(analytics.topPapers || []);
+        } else {
+            const chartEl = document.getElementById("trafficChart");
+            const topEl = document.getElementById("topPapersList");
+            if (analyticsRes && analyticsRes.status === 401) {
+                if (chartEl) chartEl.innerHTML = `<p class="analytics-muted">Session expired — please login again.</p>`;
+                if (topEl) topEl.innerHTML = `<p class="analytics-muted">Session expired — please login again.</p>`;
+            } else {
+                if (chartEl) chartEl.innerHTML = `<p class="analytics-muted">Traffic tracking warming up...</p>`;
+                if (topEl) topEl.innerHTML = `<p class="analytics-muted">No paper stats recorded yet.</p>`;
+            }
+        }
     } catch (err) {
         console.error("Dashboard Stats Error:", err);
     }
+}
+
+function renderTrafficChart(days) {
+    const chartEl = document.getElementById("trafficChart");
+    if (!chartEl) return;
+
+    if (!Array.isArray(days) || days.length === 0) {
+        chartEl.innerHTML = `<p class="analytics-muted">No visit data yet.</p>`;
+        return;
+    }
+
+    const maxVisits = Math.max(1, ...days.map((d) => d.visits || 0));
+
+    chartEl.innerHTML = days
+        .map((day) => {
+            const visits = day.visits || 0;
+            const pct = Math.max(visits > 0 ? 12 : 4, Math.round((visits / maxVisits) * 100));
+            const shortDate = day.date ? day.date.slice(5) : "-";
+
+            return `
+                <div class="traffic-bar-col">
+                    <span class="traffic-bar-count">${visits}</span>
+                    <div class="traffic-bar-track">
+                        <div class="traffic-bar-fill" style="height:${pct}%"></div>
+                    </div>
+                    <span class="traffic-bar-date">${shortDate}</span>
+                </div>
+            `;
+        })
+        .join("");
+}
+
+function renderTopPapers(papers) {
+    const topEl = document.getElementById("topPapersList");
+    if (!topEl) return;
+
+    if (!Array.isArray(papers) || papers.length === 0) {
+        topEl.innerHTML = `<p class="analytics-muted">No views or downloads recorded yet.</p>`;
+        return;
+    }
+
+    topEl.innerHTML = papers
+        .map((paper) => {
+            const views = paper.views || 0;
+            const downloads = paper.downloads || 0;
+            return `
+                <div class="top-paper-row">
+                    <div class="top-paper-meta">
+                        <strong>${paper.subject || "Untitled"}</strong>
+                        <span>${paper.course || "-"} • Sem ${paper.semester || "-"} • ${paper.year || "-"}</span>
+                    </div>
+                    <div class="top-paper-counts">
+                        👁 ${views} • ⬇ ${downloads}
+                    </div>
+                </div>
+            `;
+        })
+        .join("");
 }
 
 // ==========================================
@@ -222,7 +309,7 @@ function renderAdminPaperList() {
                     <strong>${paper.subject || "No Subject"}</strong><br>
                     <span>${paper.course || "-"} | Semester ${paper.semester || "-"} | ${paper.year || "-"} (${paper.examType || "-"})</span><br>
                     <small style="color:#777;">
-                        Code: ${paper.paperCode || "-"} | Uploaded: ${paper.createdAt ? new Date(paper.createdAt).toLocaleDateString() : "-"}
+                        Code: ${paper.paperCode || "-"} | Uploaded: ${paper.createdAt ? new Date(paper.createdAt).toLocaleDateString() : "-"} | 👁 ${paper.views || 0} • ⬇ ${paper.downloads || 0}
                     </small>
                 </div>
                 <div class="paper-actions">

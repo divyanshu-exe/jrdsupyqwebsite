@@ -18,6 +18,8 @@ const {
 
     deletePaper,
 
+    trackPaperAction,
+
 } = require("../controllers/paperController");
 
 // ==========================================
@@ -53,6 +55,12 @@ router.put(
     upload.single("paper"),
     updatePaper
 );
+
+// ==========================================
+// TRACK VIEW / DOWNLOAD
+// ==========================================
+
+router.post("/:id/track", trackPaperAction);
 
 // ==========================================
 // DELETE PAPER

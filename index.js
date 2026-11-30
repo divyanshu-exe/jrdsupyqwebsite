@@ -325,11 +325,19 @@ function displayPapers(papers) {
                     <span>Semester ${escapeHtml(paper.semester || "-")}</span>
                 </div>
 
-                <a href="${paper.pdfUrl}" target="_blank" rel="noopener noreferrer" class="view-btn">
+                <a href="${paper.pdfUrl}" target="_blank" rel="noopener noreferrer" class="view-btn"
+                    data-paper-id="${escapeHtml(paper._id || "")}"
+                    data-subject="${escapeHtml(paper.subject || "")}"
+                    data-course="${escapeHtml(paper.course || "")}"
+                    data-year="${escapeHtml(paper.year || "")}">
                     👁 View Paper
                 </a>
 
-                <a href="${downloadUrl}" target="_blank" rel="noopener noreferrer" download="${escapeHtml(sanitizeAttachmentName(paper))}.pdf" class="download-btn">
+                <a href="${downloadUrl}" target="_blank" rel="noopener noreferrer" download="${escapeHtml(sanitizeAttachmentName(paper))}.pdf" class="download-btn"
+                    data-paper-id="${escapeHtml(paper._id || "")}"
+                    data-subject="${escapeHtml(paper.subject || "")}"
+                    data-course="${escapeHtml(paper.course || "")}"
+                    data-year="${escapeHtml(paper.year || "")}">
                     <svg width="18" height="18" viewBox="0 0 24 24"
                         fill="none" stroke="currentColor"
                         stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -359,8 +367,67 @@ function escapeHtml(text) {
         .replace(/'/g, "&#039;");
 }
 
+// ==========================================
+// ANALYTICS & ENGAGEMENT TRACKING
+// ==========================================
+function recordSiteVisit() {
+    try {
+        if (sessionStorage.getItem("ca_visit_logged_v1")) return;
+        sessionStorage.setItem("ca_visit_logged_v1", "1");
+    } catch {
+        // Ignore sessionStorage restrictions
+    }
+
+    fetch(`${API_BASE}/analytics/visit`, {
+        method: "POST",
+        keepalive: true,
+    }).catch(() => {});
+}
+
+function trackPaperInteraction(btn, type) {
+    const paperId = btn.getAttribute("data-paper-id");
+    const subject = btn.getAttribute("data-subject") || "";
+    const course = btn.getAttribute("data-course") || "";
+    const year = btn.getAttribute("data-year") || "";
+
+    if (typeof window.gtag === "function") {
+        window.gtag("event", type === "download" ? "download_paper" : "view_paper", {
+            paper_id: paperId,
+            paper_subject: subject,
+            paper_course: course,
+            paper_year: year,
+        });
+    }
+
+    if (paperId) {
+        fetch(`${API_BASE}/papers/${encodeURIComponent(paperId)}/track`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ type }),
+            keepalive: true,
+        }).catch(() => {});
+    }
+}
+
+grid.addEventListener("click", (e) => {
+    const viewBtn = e.target.closest(".view-btn");
+    if (viewBtn) {
+        trackPaperInteraction(viewBtn, "view");
+        return;
+    }
+
+    const downloadBtn = e.target.closest(".download-btn");
+    if (downloadBtn) {
+        trackPaperInteraction(downloadBtn, "download");
+    }
+});
+
 // Event Listeners: instant local filter + debounced server sync
 const debouncedLoadPapers = debounce(() => {
+    const q = (searchInput.value || "").trim();
+    if (q.length >= 3 && typeof window.gtag === "function") {
+        window.gtag("event", "search", { search_term: q });
+    }
     loadPapers();
 }, 300);
 
@@ -386,6 +453,7 @@ if (clearFiltersBtn) {
 }
 
 // Initial Load
+recordSiteVisit();
 loadPapers();
 loadStats();
 
