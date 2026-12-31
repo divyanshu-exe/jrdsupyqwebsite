@@ -2,8 +2,9 @@ name: Keep Render Backend Awake
 
 on:
   schedule:
-    # Ping every 10 minutes to prevent Render free-tier sleep (15-min idle timeout)
-    - cron: "*/10 * * * *"
+    # Ping every 12 minutes during active IST student hours (07:30 AM - 12:30 AM IST = 02:00 - 18:59 UTC).
+    # Keeps monthly usage ~527 hrs/month, safely within Render's 750 free instance hours/month.
+    - cron: "*/12 2-18 * * *"
   workflow_dispatch:
 
 jobs:
@@ -12,5 +13,26 @@ jobs:
     steps:
       - name: Ping CampusArchive Backend Health Endpoint
         run: |
-          curl -fsS --max-time 60 https://campusarchive-backend.onrender.com/api/health \
-          || curl -fsS --max-time 60 https://campusarchive-backend.onrender.com/
+          tmp_body=$(mktemp)
+          status=$(curl -sS --max-time 60 -o "$tmp_body" -w "%{http_code}" https://campusarchive-backend.onrender.com/api/health) || status="000"
+
+          if [ "$status" -ge 200 ] && [ "$status" -lt 400 ]; then
+            echo "✅ Backend healthy (HTTP $status)"
+            cat "$tmp_body"
+            exit 0
+          fi
+
+          # Fallback check on root route
+          status_root=$(curl -sS --max-time 60 -o "$tmp_body" -w "%{http_code}" https://campusarchive-backend.onrender.com/) || status_root="000"
+          if [ "$status_root" -ge 200 ] && [ "$status_root" -lt 400 ]; then
+            echo "✅ Backend root reachable (HTTP $status_root)"
+            exit 0
+          fi
+
+          if grep -qi "suspended" "$tmp_body"; then
+            echo "::error::Render service is SUSPENDED (HTTP $status / $status_root). Open https://dashboard.render.com/ to resume it or check your 750 free monthly hours."
+          else
+            echo "::error::Backend health check failed (health HTTP $status, root HTTP $status_root)."
+            cat "$tmp_body"
+          fi
+          exit 1
